@@ -172,24 +172,39 @@ jobs:
                   const grid = document.createElement("div");
                   grid.className = "grid";
 
-                  for (const x of items) {{
+                 for (const x of items) {
                     const url = fullUrl(x.href);
                     const card = document.createElement("div");
                     card.className = "card";
-                    card.innerHTML = `
-                      <div class="title">${{x.title}}</div>
-                      <div class="path">${{x.file}}</div>
-                      <div class="actions">
-                        <a class="btn primary" href="${{x.href}}" target="_blank" rel="noopener">Open</a>
-                        <button class="btn copy-btn" type="button" data-url="${{url}}">Copy PPTX Link</button>
-                      </div>
-                    `;
-                    grid.appendChild(card);
-                  }}
 
-                  sec.appendChild(grid);
-                  app.appendChild(sec);
-                }}
+                    const title = document.createElement("div");
+                    title.className = "title";
+                    title.textContent = x.title;
+
+                    const path = document.createElement("div");
+                    path.className = "path";
+                    path.textContent = x.file;
+
+                    const actions = document.createElement("div");
+                    actions.className = "actions";
+
+                    const openLink = document.createElement("a");
+                    openLink.className = "btn primary";
+                    openLink.href = x.href;
+                    openLink.target = "_blank";
+                    openLink.rel = "noopener";
+                    openLink.textContent = "Open";
+
+                    const copyBtn = document.createElement("button");
+                    copyBtn.className = "btn copy-btn";
+                    copyBtn.type = "button";
+                    copyBtn.dataset.url = url;
+                    copyBtn.textContent = "Copy PPTX Link";
+
+                    actions.append(openLink, copyBtn);
+                    card.append(title, path, actions);
+                    grid.appendChild(card);
+                    }
 
                 if (!any) {{
                   app.innerHTML = "<p class='sub'>No matching plots.</p>";
