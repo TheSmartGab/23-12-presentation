@@ -21,8 +21,239 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      # ... your build + upload-pages-artifact steps ...
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate grouped index.html
+        run: |
+          python3 - <<'EOF'
+          import json, re
+          from pathlib import Path
+
+          plots_root = Path("plots")
+          site_root = Path("site")
+          (site_root / "plots").mkdir(parents=True, exist_ok=True)
+
+          def humanize(stem: str) -> str:
+              spaced = re.sub(r"([a-z])([A-Z0-9])", r"\1 \2", stem)
+              spaced = re.sub(r"([A-Za-z])(\d)", r"\1 \2", spaced)
+              return spaced.replace("-", " ").replace("_", " ").strip()
+
+          groups = {}
+          for path in sorted(plots_root.rglob("*.html")):
+              rel = path.relative_to(plots_root).as_posix()
+              parent = str(Path(rel).parent)
+              group = "Root" if parent == "." else parent
+              groups.setdefault(group, []).append({
+                  "title": humanize(path.stem),
+                  "file": path.name,
+                  "href": f"./plots/{rel}",
+              })
+
+          manifest = json.dumps(
+              [{"group": k, "items": v} for k, v in groups.items()],
+              ensure_ascii=False,
+          )
+
+          html_doc = f"""<!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Adsorption Sites — Interactive Plots</title>
+            <style>
+              :root {{
+                --bg: #0f172a;
+                --card: #1e293b;
+                --text: #f8fafc;
+                --muted: #94a3b8;
+                --accent: #38bdf8;
+                --border: #334155;
+              }}
+              body {{
+                font-family: system-ui, -apple-system, sans-serif;
+                background: var(--bg);
+                color: var(--text);
+                max-width: 980px;
+                margin: 2.5rem auto;
+                padding: 0 1.25rem;
+              }}
+              h1 {{ margin: 0 0 0.4rem; font-size: 1.75rem; }}
+              .sub {{ color: var(--muted); margin: 0 0 1.25rem; }}
+              #q {{
+                width: 100%;
+                box-sizing: border-box;
+                padding: 0.7rem 0.9rem;
+                border-radius: 8px;
+                border: 1px solid var(--border);
+                background: var(--card);
+                color: var(--text);
+                font-size: 1rem;
+                margin-bottom: 1.5rem;
+              }}
+              .group {{ margin-bottom: 1.75rem; }}
+              .group h2 {{
+                font-size: 1rem;
+                color: var(--accent);
+                border-bottom: 1px solid var(--border);
+                padding-bottom: 0.35rem;
+                margin: 0 0 0.75rem;
+              }}
+              .grid {{
+                display: grid;
+                grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+                gap: 0.75rem;
+              }}
+              .card {{
+                background: var(--card);
+                border: 1px solid var(--border);
+                border-radius: 10px;
+                padding: 0.85rem 1rem;
+                display: flex;
+                flex-direction: column;
+                gap: 0.5rem;
+              }}
+              .title {{ font-weight: 600; }}
+              .path {{ font-size: 0.78rem; color: var(--muted); word-break: break-all; }}
+              .actions {{ display: flex; gap: 0.5rem; margin-top: auto; }}
+              a.btn, button.btn {{
+                cursor: pointer;
+                font-size: 0.85rem;
+                padding: 0.4rem 0.65rem;
+                border-radius: 6px;
+                border: 1px solid var(--border);
+                text-decoration: none;
+                color: var(--text);
+                background: #0f172a;
+              }}
+              a.btn.primary {{
+                background: var(--accent);
+                color: #0f172a;
+                border-color: var(--accent);
+                font-weight: 600;
+              }}
+            </style>
+          </head>
+          <body>
+            <h1>Interactive Plots</h1>
+            <p class="sub">Click <strong>Open</strong> to view, or <strong>Copy PPTX Link</strong> to copy the full GitHub Pages URL for slides.</p>
+            <input id="q" type="search" placeholder="Filter by site, alloy (Au/Pd), or folder (e.g. ChemSpecies, FourHollow)..." autocomplete="off">
+            <div id="app"></div>
+            <script>
+              const DATA = {manifest};
+              const app = document.getElementById("app");
+              const q = document.getElementById("q");
+
+              function fullUrl(relHref) {{
+                return new URL(relHref, window.location.href).href;
+              }}
+
+              function render(filter = "") {{
+                const s = filter.trim().toLowerCase();
+                app.innerHTML = "";
+                let any = false;
+
+                for (const g of DATA) {{
+                  const items = g.items.filter(x =>
+                    !s ||
+                    g.group.toLowerCase().includes(s) ||
+                    x.title.toLowerCase().includes(s) ||
+                    x.file.toLowerCase().includes(s)
+                  );
+                  if (!items.length) continue;
+                  any = true;
+
+                  const sec = document.createElement("section");
+                  sec.className = "group";
+                  const h2 = document.createElement("h2");
+                  h2.textContent = g.group;
+                  sec.appendChild(h2);
+
+                  const grid = document.createElement("div");
+                  grid.className = "grid";
+
+                  for (const x of items) {{
+                    const url = fullUrl(x.href);
+                    const card = document.createElement("div");
+                    card.className = "card";
+
+                    const title = document.createElement("div");
+                    title.className = "title";
+                    title.textContent = x.title;
+
+                    const pathEl = document.createElement("div");
+                    pathEl.className = "path";
+                    pathEl.textContent = x.file;
+
+                    const actions = document.createElement("div");
+                    actions.className = "actions";
+
+                    const openLink = document.createElement("a");
+                    openLink.className = "btn primary";
+                    openLink.href = x.href;
+                    openLink.target = "_blank";
+                    openLink.rel = "noopener";
+                    openLink.textContent = "Open";
+
+                    const copyBtn = document.createElement("button");
+                    copyBtn.className = "btn copy-btn";
+                    copyBtn.type = "button";
+                    copyBtn.dataset.url = url;
+                    copyBtn.textContent = "Copy PPTX Link";
+
+                    actions.append(openLink, copyBtn);
+                    card.append(title, pathEl, actions);
+                    grid.appendChild(card);
+                  }}
+
+                  sec.appendChild(grid);
+                  app.appendChild(sec);
+                }}
+
+                if (!any) {{
+                  const empty = document.createElement("p");
+                  empty.className = "sub";
+                  empty.textContent = "No matching plots.";
+                  app.appendChild(empty);
+                }}
+              }}
+
+              app.addEventListener("click", async (e) => {{
+                const btn = e.target.closest(".copy-btn");
+                if (!btn) return;
+                const url = btn.dataset.url;
+                try {{
+                  await navigator.clipboard.writeText(url);
+                  const prev = btn.textContent;
+                  btn.textContent = "Copied!";
+                  setTimeout(() => (btn.textContent = prev), 1400);
+                }} catch {{
+                  prompt("Copy plot URL:", url);
+                }}
+              }});
+
+              q.addEventListener("input", (e) => render(e.target.value));
+              render();
+            </script>
+          </body>
+          </html>
+          """
+          (site_root / "index.html").write_text(html_doc, encoding="utf-8")
+          EOF
+
+      - name: Copy plots into site artifact
+        run: |
+          cp -r plots/. site/plots/
+          test -f site/index.html
+          find site -maxdepth 4 -type f | sort
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
 
   deploy:
     needs: build
