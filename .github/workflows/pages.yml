@@ -1,0 +1,76 @@
+name: Build & Deploy Plots Index
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'plots/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate index.html
+        run: |
+          python3 - <<'EOF'
+          import glob, html, os
+          from datetime import datetime, timezone
+
+          os.makedirs("site/plots", exist_ok=True)
+          files = sorted(glob.glob("plots/*.html"))
+
+          items = []
+          for path in files:
+              name = os.path.basename(path)
+              label = html.escape(os.path.splitext(name)[0].replace("-", " ").replace("_", " ").title())
+              mtime = datetime.fromtimestamp(os.path.getmtime(path), tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+              items.append(f'<li><a href="./plots/{html.escape(name)}">{label}</a> <small>({mtime})</small></li>')
+
+          body = "\n".join(items) if items else "<li>No plots found in <code>plots/</code>.</li>"
+          page = f"""<!doctype html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>Interactive Plots</title>
+          <style>
+            body {{ font-family: system-ui, sans-serif; max-width: 760px; margin: 3rem auto; padding: 0 1rem; }}
+            li {{ margin: 0.6rem 0; }}
+            small {{ color: #666; }}
+          </style>
+          <h1>Interactive Plots</h1>
+          <ul>
+          {body}
+          </ul>
+          </html>
+          """
+          with open("site/index.html", "w", encoding="utf-8") as f:
+              f.write(page)
+          EOF
+          cp -r plots/* site/plots/ 2>/dev/null || true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
